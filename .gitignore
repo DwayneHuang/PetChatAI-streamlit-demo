@@ -1,0 +1,25 @@
+# 密钥 / 环境变量
+.env
+.env.*
+.streamlit/secrets.toml
+secrets.toml
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.pyo
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
