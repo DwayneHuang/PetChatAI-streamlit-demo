@@ -71,7 +71,7 @@ def inject_custom_css() -> None:
         .stApp [data-testid="stMainBlockContainer"],
         .main .block-container 
         div[class*="block-container"] {
-            max-width: 90% !important;
+            max-width: 750px !important;
             padding-top: 30px !important;
             padding-left: 20px !important;
             padding-right: 20px !important;
@@ -199,11 +199,6 @@ def inject_custom_css() -> None:
             cursor: pointer !important;
         }
         
-        .stButton>button {
-            border-radius: var(--radius-btn) !important;
-            border: 1px solid var(--border-color) !important;
-        }
-        
         /* 全局通用按钮圆角微调 */
         .stButton>button {
             border-radius: var(--radius-btn) !important;          /* 胶囊圆角 */
@@ -305,27 +300,25 @@ def settings_dialog() -> None:
 def render_nav() -> None:
     """渲染页面顶部导航栏"""
     #st.html("<hr style='margin: 0px; border: none; border-top: 1px solid #ccc;'>")
-    c_brand, c_btns = st.columns([9, 3])                          # 按 9:3 比例分配顶部栏空间
+    c_brand, c1, c2, c3 = st.columns([10, 1, 1, 1])                          # 按 9:3 比例分配顶部栏空间
     with c_brand:
         st.markdown(                                              # 渲染左侧应用 Logo
             '<span class="brand-logo">🐾 Pet Chat AI</span>',
             unsafe_allow_html=True,
         )
-    with c_btns:
-        c1, c2, c3 = st.columns(3)                                # 右侧划分 3 个功能图标按钮
-        with c1:
-            if st.button("📝", help="编辑系统提示词", key="btn_prompt"): # 编辑提示词按钮
-                prompt_editor_dialog()
-        with c2:
-            if st.button("⚙️", help="模型 & Token 设置", key="btn_settings"): # 设置按钮
-                settings_dialog()
-        with c3:
-            if st.button("🗑️", help="清除对话历史", key="btn_clear"):   # 清空对话按钮
-                st.session_state.messages = []                    # 清空消息历史
-                st.session_state.total_in_tokens = 0              # 重置输入 Token 计数
-                st.session_state.total_out_tokens = 0             # 重置输出 Token 计数
-                st.rerun()
-    st.html("<hr style='margin: 0px; border: none; border-top: 1px solid #ccc;'>")
+    with c1:
+        if st.button("📝", help="编辑系统提示词", key="btn_prompt", use_container_width=True): # 编辑提示词按钮
+            prompt_editor_dialog()
+    with c2:
+        if st.button("⚙️", help="模型 & Token 设置", key="btn_settings", use_container_width=True): # 设置按钮
+            settings_dialog()
+    with c3:
+        if st.button("🗑️", help="清除对话历史", key="btn_clear", use_container_width=True):   # 清空对话按钮
+            st.session_state.messages = []                    # 清空消息历史
+            st.session_state.total_in_tokens = 0              # 重置输入 Token 计数
+            st.session_state.total_out_tokens = 0             # 重置输出 Token 计数
+            st.rerun()
+    #st.html("<hr style='margin: 0px; border: none; border-top: 1px solid #ccc;'>")
     #st.divider()                                                  # 渲染顶部分割线
 
 
