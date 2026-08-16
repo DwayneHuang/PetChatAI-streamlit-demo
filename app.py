@@ -71,8 +71,8 @@ def inject_custom_css() -> None:
         .stApp [data-testid="stMainBlockContainer"],
         .main .block-container 
         div[class*="block-container"] {
-            max-width: 750px !important;
-            padding-top: 10px !important;
+            max-width: 90% !important;
+            padding-top: 30px !important;
             padding-left: 20px !important;
             padding-right: 20px !important;
             padding-bottom: 100px !important;
@@ -273,7 +273,7 @@ def settings_dialog() -> None:
     st.markdown("#### HuggingFace Token")                          # 渲染三级标题
     st.caption(                                                   # 渲染说明文字与跳转链接
         "**免费获取**：[注册 HuggingFace 账号](https://huggingface.co/join) → "
-        "[Settings → Access Tokens](https://huggingface.co/settings/tokens) → 新建 Token。"
+        "Settings → Access Tokens → Create new token。"
     )
     token = st.text_input(                                        # 渲染密码输入框
         "hf_token_field",
@@ -304,7 +304,7 @@ def settings_dialog() -> None:
 
 def render_nav() -> None:
     """渲染页面顶部导航栏"""
-    st.html("<hr style='margin: 0px; border: none; border-top: 1px solid #ccc;'>")
+    #st.html("<hr style='margin: 0px; border: none; border-top: 1px solid #ccc;'>")
     c_brand, c_btns = st.columns([9, 3])                          # 按 9:3 比例分配顶部栏空间
     with c_brand:
         st.markdown(                                              # 渲染左侧应用 Logo

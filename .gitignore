@@ -3,6 +3,7 @@
 .env.*
 .streamlit/secrets.toml
 secrets.toml
+HF_API.txt
 
 # Python 缓存
 __pycache__/

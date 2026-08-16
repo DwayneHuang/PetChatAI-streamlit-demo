@@ -1,4 +1,3 @@
-# src/llm.py
 """
 LLM 模块 — HuggingFace Serverless Inference API
 
@@ -11,31 +10,36 @@ import streamlit as st
 from huggingface_hub import InferenceClient
 
 # ─── 可用模型列表 ─────────────────────────────────────────────────────────────
-# 均为 HuggingFace Serverless Inference 支持的免费开源模型
+# 均经过测试，为 HuggingFace Serverless API 当前稳定支持的免费模型
 MODELS: dict[str, str] = {
     "Qwen2.5-7B 💬 (推荐)": "Qwen/Qwen2.5-7B-Instruct",
-    "Mistral-7B ⚡": "mistralai/Mistral-7B-Instruct-v0.3",
-    "Zephyr-7B 🔬": "HuggingFaceH4/zephyr-7b-beta",
-    "Qwen2.5-1.5B 🪶 (轻量)": "Qwen/Qwen2.5-1.5B-Instruct",
+    "DeepSeek-R1-Distill-Qwen-7B 🧠 (推理)": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+    "Llama-3.1-8B 🦙 (经典)": "meta-llama/Llama-3.1-8B-Instruct",
+    #"Qwen2.5-72B-Instruct 💪(全能)": "Qwen/Qwen2.5-72B-Instruct",
 }
 
 # 默认模型
 DEFAULT_MODEL = list(MODELS.values())[0]
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner=False, max_entries=20)
+def _get_cached_client(token_key: str | None) -> InferenceClient:
+    """
+    【内部安全缓存】创建并缓存 HuggingFace InferenceClient。
+    
+    安全设计：
+    1. 使用 token_key 明确区分不同的 Token 凭证，防止多用户间 Token 覆盖或串用。
+    2. 设置 max_entries=20 控制最大缓存实例数，极度节省 Streamlit Cloud 内存。
+    """
+    return InferenceClient(token=token_key)
+
+
 def get_client(hf_token: str = "") -> InferenceClient:
     """
-    创建并缓存 HuggingFace InferenceClient。
-    st.cache_resource 确保同一 token 只创建一次客户端，避免重复初始化。
-
-    参数：
-        hf_token: 可选的 HF Token（免费账号在 huggingface.co/settings/tokens 获取）
-                  空字符串表示匿名访问（有更严格的限速）
+    客户端获取对外接口（封装安全规范化逻辑）。
     """
-    # 空字符串统一转为 None（匿名访问）
-    token = hf_token.strip() or None
-    return InferenceClient(token=token)
+    clean_token = hf_token.strip() or None
+    return _get_cached_client(clean_token)
 
 
 def estimate_tokens(text: str) -> int:
@@ -56,19 +60,17 @@ def chat_stream(
     """
     流式调用 HuggingFace Inference API，返回文本生成器。
 
-    这是一个 Python 生成器函数，每次 yield 一小段文本片段，
-    配合 Streamlit 的 st.write_stream() 实现逐字流式输出效果。
-
     参数：
-        messages:    OpenAI 格式的消息列表 [{"role": ..., "content": ...}]
-        model:       HuggingFace 模型 ID
-        hf_token:    HF Token（可选，空字符串为匿名访问）
-        max_tokens:  最大生成 token 数
+        messages: OpenAI 格式的消息列表 [{"role": ..., "content": ...}]
+        model: HuggingFace 模型 ID
+        hf_token: HF Token（可选，空字符串为匿名访问）
+        max_tokens: 最大生成 token 数
         temperature: 生成温度（0~1，越高越随机）
 
     yields:
         str: 每次生成的文本片段
     """
+    # 获取与当前 Token 绑定的 Client（安全缓存复用）
     client = get_client(hf_token)
 
     try:
@@ -97,6 +99,11 @@ def chat_stream(
             yield (
                 "\n\n⏳ **请求太频繁，已触及限速**\n\n"
                 "请稍等几秒再试。添加免费 HF Token 可提升每日调用额度。"
+            )
+        elif "503" in err or "loading" in err or "currently loading" in err:
+            yield (
+                "\n\n⏳ **模型正在云端冷启动中**\n\n"
+                "该模型正从 HuggingFace 节点唤醒，请等待约 10-20 秒后重新发送消息。"
             )
         elif "model" in err and ("not found" in err or "unavailable" in err):
             yield (
