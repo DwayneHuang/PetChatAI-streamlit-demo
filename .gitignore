@@ -24,3 +24,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+#其他文件
+app copy.py
+src/llm copy.py

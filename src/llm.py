@@ -1,114 +1,154 @@
 """
-LLM 模块 — HuggingFace Serverless Inference API
+LLM 模块 — Google Gemini API (google-genai SDK)
 
-无需 GPU，无需付费 API Key。
-免费 HF 账号（huggingface.co）可获取 Token，提升请求频率限制。
-模型运行在 HuggingFace 云端，本地只做 API 调用。
+支持从参数、st.secrets["GEMINI_API_KEY"] 或环境变量 GEMINI_API_KEY 读取密钥。
+流式返回文本片段，兼容现有 chat_stream 调用方式。
 """
 
+import os
+from google import genai
+from google.genai import types
 import streamlit as st
-from huggingface_hub import InferenceClient
 
 # ─── 可用模型列表 ─────────────────────────────────────────────────────────────
-# 均经过测试，为 HuggingFace Serverless API 当前稳定支持的免费模型
 MODELS: dict[str, str] = {
-    "Qwen2.5-7B 💬 (推荐)": "Qwen/Qwen2.5-7B-Instruct",
-    "DeepSeek-R1-Distill-Qwen-7B 🧠 (推理)": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
-    "Llama-3.1-8B 🦙 (经典)": "meta-llama/Llama-3.1-8B-Instruct",
-    #"Qwen2.5-72B-Instruct 💪(全能)": "Qwen/Qwen2.5-72B-Instruct",
+    #"Gemini 4 Hydrogen ⚡ (推荐)": "gemini-4-hydrogen",
+    #"Gemini 3.8 Flash 🚀 (均衡)": "gemini-3.8-flash",
+    "Gemini 3.5 Flash-Lite 💨 (轻量快速)": "gemini-3.5-flash-lite",
 }
 
-# 默认模型
 DEFAULT_MODEL = list(MODELS.values())[0]
 
 
+def _resolve_api_key(api_key: str = "") -> str | None:
+    """按 显式参数 -> st.secrets -> 环境变量 的优先级解析 Gemini API Key"""
+    cleaned = (api_key or "").strip()
+    if cleaned:
+        return cleaned
+    try:
+        secret_key = st.secrets.get("GEMINI_API_KEY", "")
+        if secret_key and str(secret_key).strip():
+            return str(secret_key).strip()
+    except Exception:
+        pass
+    env_key = os.getenv("GEMINI_API_KEY", "").strip()
+    return env_key or None
+
+
 @st.cache_resource(show_spinner=False, max_entries=20)
-def _get_cached_client(token_key: str | None) -> InferenceClient:
-    """
-    【内部安全缓存】创建并缓存 HuggingFace InferenceClient。
-    
-    安全设计：
-    1. 使用 token_key 明确区分不同的 Token 凭证，防止多用户间 Token 覆盖或串用。
-    2. 设置 max_entries=20 控制最大缓存实例数，极度节省 Streamlit Cloud 内存。
-    """
-    return InferenceClient(token=token_key)
+def _get_cached_client(api_key: str | None) -> genai.Client:
+    """按 API Key 缓存并复用 Gemini Client 实例"""
+    return genai.Client(api_key=api_key)
 
 
-def get_client(hf_token: str = "") -> InferenceClient:
+def get_client(api_key: str = "", hf_token: str = "") -> genai.Client:
     """
-    客户端获取对外接口（封装安全规范化逻辑）。
+    获取 Gemini Client。
+    兼容传入 api_key（或旧参数名 hf_token），未传时自动读取 st.secrets / 环境变量。
     """
-    clean_token = hf_token.strip() or None
-    return _get_cached_client(clean_token)
+    raw_key = api_key or hf_token or ""
+    return _get_cached_client(_resolve_api_key(raw_key))
 
 
 def estimate_tokens(text: str) -> int:
     """
     粗略估算文本的 token 数（中英文混合场景）。
-    规则：约 3.5 个字符 = 1 个 token（英文约 4，中文约 2-3）
+    规则：约 3.5 个字符 = 1 个 token
     """
+    if not text:
+        return 0
     return max(1, int(len(text) / 3.5))
+
+
+def _convert_messages(messages: list[dict]) -> tuple[str | None, list[types.Content]]:
+    """
+    将 OpenAI 风格的 messages 列表转换为 Gemini 的 system_instruction 与 contents。
+    """
+    system_parts: list[str] = []
+    contents: list[types.Content] = []
+
+    for msg in messages:
+        role = msg.get("role", "user")
+        content = msg.get("content", "")
+        if not content:
+            continue
+
+        if role == "system":
+            system_parts.append(content)
+        elif role == "assistant":
+            contents.append(
+                types.Content(
+                    role="model",
+                    parts=[types.Part.from_text(text=content)],
+                )
+            )
+        else:
+            contents.append(
+                types.Content(
+                    role="user",
+                    parts=[types.Part.from_text(text=content)],
+                )
+            )
+
+    system_instruction = "\n\n".join(system_parts) if system_parts else None
+    return system_instruction, contents
 
 
 def chat_stream(
     messages: list[dict],
     model: str = DEFAULT_MODEL,
+    api_key: str = "",
     hf_token: str = "",
     max_tokens: int = 768,
     temperature: float = 0.7,
 ):
     """
-    流式调用 HuggingFace Inference API，返回文本生成器。
-
-    参数：
-        messages: OpenAI 格式的消息列表 [{"role": ..., "content": ...}]
-        model: HuggingFace 模型 ID
-        hf_token: HF Token（可选，空字符串为匿名访问）
-        max_tokens: 最大生成 token 数
-        temperature: 生成温度（0~1，越高越随机）
+    流式调用 Gemini API，返回文本生成器。
 
     yields:
         str: 每次生成的文本片段
     """
-    # 获取与当前 Token 绑定的 Client（安全缓存复用）
-    client = get_client(hf_token)
+    client = get_client(api_key=api_key, hf_token=hf_token)
+    system_instruction, contents = _convert_messages(messages)
+
+    config = types.GenerateContentConfig(
+        temperature=temperature,
+        max_output_tokens=max_tokens,
+        system_instruction=system_instruction,
+    )
 
     try:
-        stream = client.chat.completions.create(
+        stream = client.models.generate_content_stream(
             model=model,
-            messages=messages,
-            max_tokens=max_tokens,
-            stream=True,
-            temperature=temperature,
+            contents=contents,
+            config=config,
         )
-        # 逐块 yield 文本片段
         for chunk in stream:
-            if chunk.choices and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+            if chunk.text:
+                yield chunk.text
 
     except Exception as e:
-        # 根据错误类型给出用户友好的中文提示
         err = str(e).lower()
-        if "401" in err or "unauthorized" in err:
+        if "401" in err or "403" in err or "api_key_invalid" in err or "permission_denied" in err:
             yield (
-                "\n\n❌ **Token 无效或已过期**\n\n"
-                "请点击右上角 ⚙️ 检查或更新你的 HuggingFace Token。\n"
-                "免费 Token 获取地址：https://huggingface.co/settings/tokens"
+                "\n\n❌ **Gemini API Key 无效或权限不足**\n\n"
+                "请检查 `.streamlit/secrets.toml` 或右上角 ⚙️ 中的 `GEMINI_API_KEY`。\n"
+                "获取地址：https://aistudio.google.com/"
             )
-        elif "429" in err or "rate limit" in err or "too many" in err:
+        elif "429" in err or "resource_exhausted" in err or "quota" in err:
             yield (
-                "\n\n⏳ **请求太频繁，已触及限速**\n\n"
-                "请稍等几秒再试。添加免费 HF Token 可提升每日调用额度。"
+                "\n\n⏳ **请求频率或配额已达上限**\n\n"
+                "请稍等几秒再试，或检查 Google AI Studio 中的 API 配额。"
             )
-        elif "503" in err or "loading" in err or "currently loading" in err:
+        elif "503" in err or "unavailable" in err or "overloaded" in err:
             yield (
-                "\n\n⏳ **模型正在云端冷启动中**\n\n"
-                "该模型正从 HuggingFace 节点唤醒，请等待约 10-20 秒后重新发送消息。"
+                "\n\n⏳ **模型服务暂时繁忙**\n\n"
+                "请稍等几秒后重新发送消息。"
             )
-        elif "model" in err and ("not found" in err or "unavailable" in err):
+        elif "404" in err or "not_found" in err or "model" in err and "not found" in err:
             yield (
-                "\n\n❓ **当前模型暂时不可用**\n\n"
-                "请点击 ⚙️ 切换其他模型，或稍后重试。"
+                "\n\n❓ **当前 Gemini 模型不可用或已下线**\n\n"
+                "请在 ⚙️ 中切换其他模型。"
             )
         else:
             yield f"\n\n❌ **调用出错**：{str(e)}"

@@ -1,5 +1,5 @@
 # 基础框架与 UI
-streamlit>=1.31.0
+streamlit>=1.35.0
 
 # 向量 Embedding 与文本计算
 sentence-transformers>=2.6.0
@@ -7,7 +7,7 @@ numpy>=1.24.0
 
 # 网络请求与 API 交互
 requests>=2.31.0
-huggingface-hub>=0.23.0
+google-genai>=1.0.0
 
 # 系统与类型增强 (针对旧版本 Python 运行环境补丁)
 typing-extensions>=4.8.0
